@@ -1,0 +1,62 @@
+{
+  "_note": "Presentation fixture and visual demo. Copy with presentation-demo.html into guides/presentation-demo/. Local fictional page only.",
+  "title": "Adding a stock item",
+  "read_only": true,
+  "target": { "type": "local_file", "path": "presentation-demo.html" },
+  "presentation": { "intro": { "company": "Contoso Stock" } },
+  "approval": { "storyboard_approved": true, "approved_at": "fixture", "approved_by": "presentation-demo template" },
+  "scenes": [
+    {
+      "id": 1,
+      "slug": "open-the-form",
+      "beats": [
+        { "narration": "This list shows every item you have in stock.", "actions": [
+          { "type": "hover", "selector": "#col-item" }
+        ] },
+        { "narration": "Select New item to open the form.", "actions": [
+          { "type": "click", "selector": "#new", "focus": "zoom+highlight" }
+        ] }
+      ]
+    },
+    {
+      "id": 2,
+      "slug": "enter-the-details",
+      "beats": [
+        { "narration": "Give the item a clear name.", "actions": [
+          { "type": "type", "selector": "#name", "text": "Padded mailer", "focus": "zoom+highlight" }
+        ] },
+        { "narration": "Then enter the quantity, and choose its category.", "actions": [
+          { "type": "fill", "selector": "#qty", "text": "120", "focus": "zoom+highlight" },
+          { "type": "select", "selector": "#category", "label": "Mailers" }
+        ] }
+      ]
+    },
+    {
+      "id": 3,
+      "slug": "save-the-item",
+      "beats": [
+        { "narration": "Press Save to add it to your list.", "actions": [
+          { "type": "click", "selector": "#save", "focus": "zoom+highlight" }
+        ] },
+        { "narration": "The new item appears at the bottom of the list.", "actions": [
+          { "type": "assert_visible", "selector": "#row-new" },
+          { "type": "scroll", "selector": "#row-new", "focus": "highlight" }
+        ] }
+      ]
+    },
+    {
+      "id": 4,
+      "slug": "check-the-total",
+      "transition": "fade",
+      "beats": [
+        { "narration": "Open Summary to check your stock total.", "actions": [
+          { "type": "click", "selector": "#tab-summary" }
+        ] },
+        { "narration": "The total now includes the mailers you just added.", "actions": [
+          { "type": "assert_visible", "selector": "#total" },
+          { "type": "hover", "selector": "#total", "focus": "zoom+highlight" }
+        ] }
+      ]
+    }
+  ]
+}

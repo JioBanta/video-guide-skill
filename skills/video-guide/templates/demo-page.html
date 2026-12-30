@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Feature Guide Demo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; font-size: 28px;
+         background:#eef1f5; color:#14213d; transition: background .3s, color .3s; }
+  body.dark { background:#101827; color:#f3f6fb; }
+  header { display:flex; gap:24px; align-items:center; padding:28px 48px;
+           background:#ffffff; border-bottom:3px solid #cbd5e1; }
+  body.dark header { background:#1b2740; border-color:#334155; }
+  header .brand { font-size:34px; font-weight:700; margin-right:20px; }
+  button { font-size:26px; padding:18px 34px; border-radius:12px; cursor:pointer;
+           border:2px solid #64748b; background:#ffffff; color:#14213d; }
+  body.dark button { background:#24314f; color:#f3f6fb; border-color:#64748b; }
+  button:hover { outline:5px solid #2563eb; outline-offset:2px; }
+  button:active { outline:5px solid #16a34a; outline-offset:2px; }
+  main { max-width:1150px; margin:70px auto; padding:0 48px; }
+  .card { background:#ffffff; border:2px solid #cbd5e1; border-radius:20px; padding:44px 52px; }
+  body.dark .card { background:#1b2740; border-color:#334155; }
+  h1 { font-size:52px; margin:0 0 22px; } h2 { font-size:44px; margin:0 0 26px; }
+  p  { font-size:30px; line-height:1.5; }
+  label { display:block; font-size:28px; margin:26px 0 10px; font-weight:600; }
+  input, select { font-size:30px; padding:16px 20px; width:100%; border-radius:12px;
+           border:2px solid #64748b; background:#ffffff; color:#14213d; }
+  body.dark input, body.dark select { background:#24314f; color:#f3f6fb; }
+  input:focus, select:focus { outline:5px solid #2563eb; outline-offset:2px; }
+  #btn-save { margin-top:36px; background:#2563eb; color:#fff; border-color:#2563eb; }
+  #banner { display:none; margin-bottom:34px; padding:24px 30px; border-radius:14px;
+           background:#16a34a; color:#fff; font-size:32px; font-weight:600; }
+  .row { display:flex; gap:24px; align-items:end; } .row > div { flex:1; }
+</style></head>
+<body>
+<header>
+  <span class="brand">Contoso App</span>
+  <button id="btn-overview">Overview</button>
+  <button id="btn-settings">Settings</button>
+</header>
+<main>
+  <div id="banner">Preferences saved successfully.</div>
+  <section class="card" id="panel-overview">
+    <h1>Feature Guide Demo</h1>
+    <p>This is a fictional example application used only for a short automated
+       demonstration. Your preferences live under the Settings panel.</p>
+    <p>Click <strong>Settings</strong> in the top bar to begin.</p>
+  </section>
+  <section class="card" id="panel-settings" hidden>
+    <h2>Settings</h2>
+    <label>Appearance</label>
+    <button id="dark-toggle">Dark mode: Off</button>
+    <div class="row">
+      <div><label for="display-name">Display name</label>
+        <input id="display-name" type="text" placeholder="Your name"></div>
+      <div><label for="language">Preferred language</label>
+        <select id="language">
+          <option>English (US)</option><option>English (UK)</option>
+          <option>Deutsch</option><option>Français</option>
+        </select></div>
+    </div>
+    <button id="btn-save">Save changes</button>
+  </section>
+</main>
+<script>
+  const ov = document.getElementById('panel-overview');
+  const st = document.getElementById('panel-settings');
+  document.getElementById('btn-overview').onclick = () => { ov.hidden=false; st.hidden=true; };
+  document.getElementById('btn-settings').onclick = () => { ov.hidden=true; st.hidden=false; };
+  const tog = document.getElementById('dark-toggle');
+  tog.onclick = () => {
+    document.body.classList.toggle('dark');
+    tog.textContent = document.body.classList.contains('dark') ? 'Dark mode: On' : 'Dark mode: Off';
+  };
+  document.getElementById('btn-save').onclick = () => {
+    document.getElementById('banner').style.display = 'block';
+  };
+</script>
+</body></html>

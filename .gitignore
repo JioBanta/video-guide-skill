@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime and models (downloaded by setup_runtime.py)
+.video-guide/
+models/
+*.onnx
+*.onnx.data
+*.bin
+*.part
+ms-playwright/
+
+# Guides and everything they generate: they can show private applications
+guides/
+demo/
+artifacts/
+scenes/
+*.mp4
+*.webm
+*.wav
+*.mp3
+*.srt
+*.log
+
+# Sign-in state and credentials
+*storage-state*.json
+*storageState*.json
+*.session.json
+auth*.json
+cookies*.json
+.env
+.env.*
+*.pem
+*.key
+
+# Editors and systems
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,69 @@
+{
+  "_note": "Copy to guides/<guide-slug>/guide-config.json. Replace every placeholder. Recording targets dev/test environments only, with fictional data. Do not store passwords here.",
+  "title": "Example Feature Walkthrough",
+  "read_only": false,
+  "presentation": {},
+  "target": {
+    "type": "url",
+    "url": "http://localhost:3000/example",
+    "storage_state": null
+  },
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 15,
+    "voice": "af_sarah",
+    "speed": 1.0,
+    "lang": "en-us",
+    "lead_in_s": 0.5,
+    "pad_s": 0.4,
+    "tail_s": 0.5,
+    "crf": 20,
+    "preset": "veryfast"
+  },
+  "approval": {
+    "storyboard_approved": false,
+    "approved_at": null,
+    "approved_by": null
+  },
+  "scenes": [
+    {
+      "id": 1,
+      "slug": "open-feature",
+      "purpose": "Open the feature area",
+      "narration": "Welcome. In this short guide we will open the example feature and make a small change.",
+      "actions": [
+        { "type": "hover", "selector": "#example-nav-button" },
+        { "type": "click", "selector": "#example-nav-button", "mutates": false, "focus": "zoom+highlight" },
+        { "type": "assert_visible", "selector": "#example-panel" }
+      ],
+      "expected_outcome": "Example panel is visible.",
+      "test_data": "Fictional user 'Alex Rider' (demo@example.com).",
+      "permissions": "Logged-in demo user with example access (dev environment)."
+    },
+    {
+      "id": 2,
+      "slug": "make-and-save-change",
+      "transition": "fade",
+      "purpose": "Make a change and save it",
+      "beats": [
+        {
+          "narration": "Next, type a new display name and press save.",
+          "actions": [
+            { "type": "type", "selector": "#example-name-input", "text": "Alex Rider", "mutates": false },
+            { "type": "click", "selector": "#example-save-button", "mutates": true }
+          ]
+        },
+        {
+          "narration": "A confirmation message tells you everything worked.",
+          "actions": [
+            { "type": "assert_visible", "selector": "#example-success-banner" }
+          ]
+        }
+      ],
+      "expected_outcome": "Success banner appears; value persists after reload if required by the storyboard.",
+      "test_data": "Fictional display name only.",
+      "permissions": "Same demo user."
+    }
+  ]
+}

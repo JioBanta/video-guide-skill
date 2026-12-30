@@ -1,0 +1,11 @@
+# Direct dependencies of the video-guide pipeline, pinned to the tested versions.
+# setup_runtime.py installs them with constraints.txt, which pins their own dependencies.
+playwright==1.64.0
+kokoro-onnx==0.7.0
+onnxruntime==1.31.0
+soundfile==0.14.0
+imageio-ffmpeg==0.8.2
+numpy==2.1.0
+pillow==13.0.0
+psutil==7.2.2
+certifi==2026.11.20  # certificates for the model download

@@ -1,0 +1,85 @@
+{
+  "_note": "Offline regression fixture for the video-guide skill. Copy together with demo-page.html into guides/offline-demo/ of any scratch project and run the full pipeline. Pre-approved because it uses only the local fictional demo page (no app, server, or network).",
+  "title": "Offline Demo (skill regression fixture)",
+  "read_only": true,
+  "target": {
+    "type": "local_file",
+    "path": "demo-page.html",
+    "storage_state": null
+  },
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 15,
+    "voice": "af_sarah",
+    "speed": 1.0,
+    "lang": "en-us",
+    "lead_in_s": 0.5,
+    "pad_s": 0.4,
+    "tail_s": 0.5,
+    "crf": 20,
+    "preset": "veryfast",
+    "subtitles": false
+  },
+  "approval": {
+    "storyboard_approved": true,
+    "approved_at": "fixture",
+    "approved_by": "offline-demo template"
+  },
+  "scenes": [
+    {
+      "id": 1,
+      "slug": "open-settings",
+      "purpose": "Open the Settings panel",
+      "narration": "Welcome to this automated feature guide demo. In the next few seconds, we will walk through a typical settings workflow, opening preferences, making a change, and saving it.",
+      "actions": [
+        { "type": "hover", "selector": "#btn-settings" },
+        { "type": "click", "selector": "#btn-settings" },
+        { "type": "assert_visible", "selector": "#panel-settings" }
+      ],
+      "expected_outcome": "Settings panel becomes visible.",
+      "test_data": "Local fictional demo page only.",
+      "permissions": "None required (offline fixture)."
+    },
+    {
+      "id": 2,
+      "slug": "enable-dark-mode",
+      "purpose": "Switch on dark mode",
+      "narration": "First, open the Settings panel and switch on dark mode. Notice how the whole page updates its colours instantly, without any reload or flicker.",
+      "actions": [
+        { "type": "hover", "selector": "#dark-toggle" },
+        { "type": "click", "selector": "#dark-toggle" }
+      ],
+      "expected_outcome": "Page switches to dark theme; toggle reads 'Dark mode: On'.",
+      "test_data": "Local fictional demo page only.",
+      "permissions": "None required (offline fixture)."
+    },
+    {
+      "id": 3,
+      "slug": "enter-name-and-language",
+      "purpose": "Type a display name and choose a language",
+      "narration": "Next, type a display name and pick your preferred language from the dropdown menu. These small controls are the ones users adjust most often.",
+      "actions": [
+        { "type": "type", "selector": "#display-name", "text": "Alex Rider", "delay_ms": 150 },
+        { "type": "select", "selector": "#language", "label": "English (UK)" }
+      ],
+      "expected_outcome": "Name field shows 'Alex Rider'; language dropdown shows 'English (UK)'.",
+      "test_data": "Fictional name 'Alex Rider'.",
+      "permissions": "None required (offline fixture)."
+    },
+    {
+      "id": 4,
+      "slug": "save-changes",
+      "purpose": "Save and confirm",
+      "narration": "Finally, press Save changes. The confirmation banner at the top tells you everything worked. And that is the complete demo. Thank you for watching.",
+      "actions": [
+        { "type": "hover", "selector": "#btn-save" },
+        { "type": "click", "selector": "#btn-save" },
+        { "type": "assert_visible", "selector": "#banner" }
+      ],
+      "expected_outcome": "Green 'Preferences saved successfully.' banner appears.",
+      "test_data": "Local fictional demo page only.",
+      "permissions": "None required (offline fixture)."
+    }
+  ]
+}

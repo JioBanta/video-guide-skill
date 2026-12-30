@@ -1,0 +1,15 @@
+# --- video-guide generated artifacts (RECOMMENDATION ONLY) ---
+# Review before adding to a project's .gitignore. Do not apply automatically.
+# Storyboards and guide-config.json are intentionally NOT ignored by default,
+# so teams may version the production plan if they wish.
+
+# Intermediate recordings, combined audio, QA frames, logs, measurements
+guides/*/artifacts/
+
+# Per-scene narration audio (regenerable from narration.txt + guide-config.json)
+guides/*/scenes/*/narration.wav
+guides/*/scenes/*/scene.json
+
+# Final videos are generated media; many teams publish them via Releases/LFS
+# instead of git. Remove the next line if you prefer to track MP4s in-repo.
+guides/*/*.mp4
