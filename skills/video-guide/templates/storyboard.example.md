@@ -17,6 +17,15 @@
 |---|-------|-------------------|-----------------|--------------------|---------------|-------------------------|
 | 1 | `<slug>` | "<narration text>" | hover/click `#…` | <visible result> | ~Xs | Fictional data; demo user |
 | 2 | `<slug>` | "<narration text>" | type/select/click `#…` | <visible result> | ~Xs | Fictional data; demo user |
+| 3 | `<slug>` | "<narration text>" | press `Control+K` · upload `<fictional file in the guide folder>` to `#…` · drag `#…` to `#…` (expect `#…`) · check/uncheck `#…` | <visible result> | ~Xs | Fictional data and files; demo user |
+
+## Pronunciation
+
+Narration above is what the captions show. List every term the voice is given differently, and any `spoken` override.
+
+| Written (caption) | Spoken (voice only) | Where (guide / scene / beat) |
+|-------------------|---------------------|------------------------------|
+| `<term>` | `<how to say it>` | guide |
 
 ## Risks / open questions
 

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contoso Stock</title>
+<style>
+  body { margin: 0; font: 20px "Segoe UI", sans-serif; background: #eef1f5; color: #1c2430; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 18px 60px; background: #fff; border-bottom: 1px solid #d8dee8; }
+  header b { font-size: 24px; }
+  header span { color: #647083; border: 1px solid #d8dee8; border-radius: 8px; padding: 6px 14px; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; max-width: 1500px; margin: 30px auto; }
+  section { background: #fff; border-radius: 14px; padding: 26px 30px; }
+  h2 { margin: 0 0 16px; font-size: 22px; }
+  button { font: inherit; padding: 10px 22px; border-radius: 8px; border: 1px solid #1f6f5c; background: #1f6f5c; color: #fff; cursor: pointer; }
+  ul { list-style: none; padding: 0; margin: 14px 0 0; }
+  li { padding: 10px 4px; border-bottom: 1px solid #e3e8ef; }
+  li.new { background: #e3f4ee; }
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .column { height: 170px; border: 2px dashed #b9c2d0; border-radius: 12px; padding: 14px; }
+  .column.over { border-color: #2f80ed; background: #eaf2fe; }
+  .column b { display: block; margin-bottom: 12px; }
+  .card { background: #fff3d6; border: 1px solid #e0b95a; border-radius: 10px; padding: 14px; cursor: grab; }
+  label { display: flex; gap: 14px; align-items: center; padding: 10px 0; }
+  input[type=checkbox] { width: 24px; height: 24px; }
+  .shade { position: fixed; inset: 0; background: rgba(20, 26, 36, .45); display: flex; justify-content: center; align-items: flex-start; padding-top: 150px; }
+  [hidden], .shade[hidden] { display: none; }
+  .search { width: 640px; background: #fff; border-radius: 14px; padding: 22px; }
+  .search input { box-sizing: border-box; width: 100%; font: inherit; padding: 12px 14px; border: 1px solid #b9c2d0; border-radius: 8px; }
+  .search li.on { background: #1f6f5c; color: #fff; border-radius: 8px; padding-left: 14px; }
+  #opened { margin: 0 0 14px; color: #1f6f5c; font-weight: 600; }
+</style>
+</head>
+<body>
+<header><b>Contoso Stock</b><span>Search&nbsp;&nbsp;Ctrl+K</span></header>
+<main>
+  <section>
+    <h2>Stock list</h2>
+    <p id="opened" hidden></p>
+    <button id="import">Import file</button><input id="file" type="file" accept=".csv" hidden>
+    <ul id="stock"><li>Small mailing box, 400</li><li>Clear packing tape, 72</li></ul>
+  </section>
+  <section>
+    <h2>Orders</h2>
+    <div class="columns">
+      <div class="column" id="to-pack"><b>To pack</b><div class="card" id="order" draggable="true">Order 1042: 6 mailers</div></div>
+      <div class="column" id="packed"><b>Packed</b></div>
+    </div>
+    <h2 style="margin-top:26px">Packing options</h2>
+    <label><input type="checkbox" id="fragile"> Fragile: add extra wrap</label>
+    <label><input type="checkbox" id="notify" checked> Email me when it ships</label>
+  </section>
+</main>
+<div class="shade" id="search" hidden>
+  <div class="search">
+    <input id="query" placeholder="Search stock" autocomplete="off">
+    <ul id="results"></ul>
+  </div>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const items = ["Bubble mailer, small", "Bubble mailer, large", "Clear packing tape", "Small mailing box"];
+  let found = [], at = 0;
+  const show = () => {
+    found = items.filter(i => i.toLowerCase().includes($("query").value.toLowerCase()));
+    at = Math.min(at, found.length - 1);
+    $("results").replaceChildren(...found.map((name, n) => {
+      const li = document.createElement("li"); li.textContent = name; li.className = n === at ? "on" : ""; return li; }));
+  };
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey && e.key === "k") { e.preventDefault(); $("search").hidden = false; $("query").value = ""; at = 0; show(); $("query").focus(); }
+    else if ($("search").hidden) return;
+    else if (e.key === "Escape") $("search").hidden = true;
+    else if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(at + 1, found.length - 1); show(); }
+    else if (e.key === "Enter" && found[at]) { $("search").hidden = true; $("opened").textContent = "Selected: " + found[at]; $("opened").hidden = false; }
+  });
+  $("query").oninput = () => { at = 0; show(); };
+  $("import").onclick = () => $("file").click();
+  $("file").onchange = async () => {
+    for (const line of (await $("file").files[0].text()).trim().split("\n").slice(1)) {
+      const li = document.createElement("li"); li.textContent = line.trim().replace(",", ", ").replace(/,([^ ])/g, ", $1"); li.className = "new"; $("stock").append(li);
+    }
+    $("stock").dataset.imported = "yes";
+  };
+  $("order").ondragstart = e => e.dataTransfer.setData("text", "order");
+  $("packed").ondragover = e => { e.preventDefault(); $("packed").classList.add("over"); };
+  $("packed").ondragleave = () => $("packed").classList.remove("over");
+  $("packed").ondrop = e => { e.preventDefault(); $("packed").classList.remove("over"); $("packed").append($("order")); };
+</script>
+</body>
+</html>

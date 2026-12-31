@@ -1,8 +1,10 @@
 """Stage 1 (separate process): Kokoro CPU narration -> per-scene WAVs.
 
 Per-scene artifacts: scenes/<NN>-<slug>/{narration.txt, narration.wav, scene.json}.
-A scene is re-synthesized only when its text/voice/speed/lang changed (or --force,
-or --only-scene selects it); otherwise the existing WAV is reused (resumability).
+A scene is re-synthesized only when the text given to the voice, or voice/speed/
+lang, changed (or --force, or --only-scene selects it); otherwise the existing WAV
+is reused (resumability). That text is the narration after pronunciation
+substitutions (pronunciation.py); captions keep the narration as written.
 Requires storyboard approval in guide-config.json.
 """
 import argparse
@@ -19,7 +21,8 @@ import soundfile as sf
 from artifacts import file_sha256, incomplete_sentences, planned_units
 from guide_config import load_config, require_approved, text_hash
 from measure import PeakSampler
-from runtime import model_paths
+from pronunciation import load_shared, speech_for
+from runtime import model_paths, safe_console
 from timing import scene_windows
 
 
@@ -34,6 +37,7 @@ def parse_args():
 
 
 def main():
+    safe_console()
     args = parse_args()
     t0 = time.monotonic()
     sampler = PeakSampler().start()
@@ -52,6 +56,7 @@ def main():
     units = planned_units(args.guide_dir, cfg)
     for warning in incomplete_sentences(units):
         print(f"[stage1] WARNING: {warning}")
+    shared = load_shared()
     model_path, voices_path = model_paths()
     results = []
     durations = []
@@ -61,15 +66,14 @@ def main():
 
     for unit in units:
         sid = int(unit["id"])
-        text = unit["text"]
-        if not text:
+        caption = unit["text"]
+        if not caption:
             raise SystemExit(f"ERROR: scene {sid} ({unit['name']}) has no narration text")
         sdir = unit["dir"]
         sdir.mkdir(parents=True, exist_ok=True)
         txt_path = sdir / "narration.txt"
         wav_path = sdir / "narration.wav"
         meta_path = sdir / "scene.json"
-        digest = text_hash(text, st)
 
         old_text = txt_path.read_text(encoding="utf-8").strip() if txt_path.exists() else None
         meta = {}
@@ -79,8 +83,12 @@ def main():
             except json.JSONDecodeError:
                 meta = {}
         selected = only is None or sid in only
+        # a clip that was not selected keeps the shared entries it was made with
+        speech, used = speech_for(unit, shared if selected
+                                  else meta.get("shared_pronunciation") or {})
+        digest = text_hash(speech, st)
         needs = (args.force and selected) or not wav_path.exists() \
-            or meta.get("text_hash") != digest or old_text != text \
+            or meta.get("text_hash") != digest or old_text != speech \
             or meta.get("audio_sha256") not in (None, file_sha256(wav_path))
         if needs and not selected and only is not None:
             raise SystemExit(
@@ -91,6 +99,15 @@ def main():
 
         synth_s = 0.0
         cached = not needs
+        if needs and meta.get("text_hash") not in (None, digest) and meta.get("text_hash") == \
+                text_hash(speech_for(unit, meta.get("shared_pronunciation") or {})[0], st):
+            print(f"[stage1] scene {sid} ({unit['name']}): the shared pronunciation dictionary "
+                  f"changed how this is spoken; a recording made with the old audio must be redone")
+        if unit["spoken"] and old_text == speech and meta.get("caption_text") not in (None, caption):
+            print(f"[stage1] WARNING: {unit['name']}: the narration changed but `spoken` did not; "
+                  f"check that the captions and the voice still say the same")
+        if speech != caption:
+            print(f"[stage1] scene {sid} ({unit['name']}): spoken as {speech!r}")
         if needs:
             if kokoro is None:
                 import onnxruntime as ort
@@ -102,7 +119,7 @@ def main():
                 print(f"[stage1] Kokoro loaded in {time.monotonic()-t_load:.1f}s "
                       f"(CPU) model={model_path.name}")
             t = time.monotonic()
-            samples, sr = kokoro.create(text, voice=st["voice"],
+            samples, sr = kokoro.create(speech, voice=st["voice"],
                                         speed=float(st["speed"]), lang=st["lang"])
             synth_s = time.monotonic() - t
             synth_total += synth_s
@@ -116,7 +133,7 @@ def main():
                     "clipping": bool(peak >= 0.999), "synth_s": round(synth_s, 2),
                     "cached": False}
             print(f"[stage1] scene {sid}: synthesized in {synth_s:.1f}s rms={rms:.3f} peak={peak:.3f}")
-        txt_path.write_text(text + "\n", encoding="utf-8")
+        txt_path.write_text(speech + "\n", encoding="utf-8")
 
         info = sf.info(str(wav_path))
         dur = info.frames / info.samplerate
@@ -125,6 +142,8 @@ def main():
         meta.update({"id": sid, "scene_dir": sdir.name, "duration_s": round(dur, 3),
                      "audio_sha256": file_sha256(wav_path),
                      "narration_file": "narration.wav", "text_file": "narration.txt",
+                     "caption_text": caption, "spoken_text": speech,
+                     "shared_pronunciation": used,
                      "cached": cached})
         meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
         results.append(meta)

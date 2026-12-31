@@ -1,0 +1,59 @@
+{
+  "_note": "Pronunciation demo. Copy with presentation-demo.html into guides/pronunciation-demo/. Local fictional page only. Captions show `narration`; the voice gets the pronunciation substitutions, or `spoken` where given.",
+  "title": "Adding a SKU",
+  "read_only": true,
+  "target": { "type": "local_file", "path": "presentation-demo.html" },
+  "presentation": { "intro": { "company": "Contoso Stock" } },
+  "pronunciation": { "SKU": "skew", "SKUs": "skews", "qty": "quantity" },
+  "approval": { "storyboard_approved": true, "approved_at": "fixture", "approved_by": "pronunciation-demo template" },
+  "scenes": [
+    {
+      "id": 1,
+      "slug": "open-the-form",
+      "beats": [
+        { "narration": "This list shows the SKUs you have in stock.", "actions": [
+          { "type": "hover", "selector": "#col-item" }
+        ] },
+        { "narration": "Select New item to add a SKU.", "actions": [
+          { "type": "click", "selector": "#new", "focus": "zoom+highlight" }
+        ] }
+      ]
+    },
+    {
+      "id": 2,
+      "slug": "what-is-a-sku",
+      "pronunciation": { "SKU": "S K U" },
+      "narration": "SKU is short for stock keeping unit.",
+      "actions": [ { "type": "hover", "selector": "#name" } ]
+    },
+    {
+      "id": 3,
+      "slug": "enter-the-details",
+      "beats": [
+        { "narration": "Give the item a clear name.", "actions": [
+          { "type": "type", "selector": "#name", "text": "Padded mailer" }
+        ] },
+        { "narration": "Enter the qty, and choose a category.", "actions": [
+          { "type": "fill", "selector": "#qty", "text": "120" },
+          { "type": "select", "selector": "#category", "label": "Mailers" }
+        ] },
+        { "narration": "Press Save to add the SKU.", "actions": [
+          { "type": "click", "selector": "#save" },
+          { "type": "assert_visible", "selector": "#row-new" }
+        ] }
+      ]
+    },
+    {
+      "id": 4,
+      "slug": "check-the-total",
+      "beats": [
+        { "narration": "Open Summary, and allow about 5 s for the total.",
+          "spoken": "Open Summary, and allow about five seconds for the total.",
+          "actions": [ { "type": "click", "selector": "#tab-summary" } ] },
+        { "narration": "The total now includes your new item.", "actions": [
+          { "type": "assert_visible", "selector": "#total" }
+        ] }
+      ]
+    }
+  ]
+}

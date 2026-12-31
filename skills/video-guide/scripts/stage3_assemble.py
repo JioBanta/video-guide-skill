@@ -26,6 +26,7 @@ from artifacts import check_recording, resolve_scenes
 from guide_config import load_config
 from presentation import resolve
 from measure import PeakSampler
+from runtime import safe_console
 from stage2_record import LAG_TOLERANCE_S, VISIBLE
 from sync import (audio_lag_s, best_lag, changed_frames, decode_audio, iter_frames,
                   marker_runs, measure_timeline)
@@ -80,6 +81,7 @@ def parse_args():
 
 
 def main():
+    safe_console()
     args = parse_args()
     guide_dir = Path(args.guide_dir)
     artifacts = guide_dir / "artifacts"

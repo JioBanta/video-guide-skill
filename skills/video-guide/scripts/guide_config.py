@@ -81,7 +81,8 @@ def scene_slug(scene, index):
         return slugify(scene["slug"])
     base = scene.get("purpose") or scene.get("title") or scene.get("name") or ""
     if not base:
-        words = narration_text(scene).split()
+        # what is voiced, so rewording only the captions of a `spoken` scene keeps it
+        words = str(scene.get("spoken") or narration_text(scene)).split()
         base = " ".join(words[:5])
     return slugify(base)
 

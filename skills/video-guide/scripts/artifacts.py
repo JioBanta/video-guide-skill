@@ -12,6 +12,7 @@ import soundfile as sf
 
 from guide_config import (DEFAULT_BROWSER, browser_settings, narration_text, scene_dir,
                           text_hash)
+from pronunciation import check_field_names, speech_for, validate
 
 RECORDER_VERSION = 3
 _SETTING_KEYS = ("width", "height", "fps", "voice", "speed", "lang",
@@ -38,20 +39,34 @@ def planned_units(guide_dir, cfg):
     its own first target is ready. Ids and directories must be unique.
     """
     out, ids = [], set()
+    check_field_names(cfg, "guide-config.json", ("pronunciation",))
+    check_field_names(cfg.get("settings") or {}, "settings")
+    guide_said = validate(cfg.get("pronunciation"), "pronunciation")
     for idx, scene in enumerate(cfg.get("scenes") or []):
         sid = scene.get("id", idx + 1)
         if str(sid) in ids:
             raise ArtifactError(f"ERROR: ambiguous scenes: id {sid} is used twice")
         ids.add(str(sid))
         base = scene_dir(guide_dir, scene, idx)
+        check_field_names(scene, f"scene {sid}", ("pronunciation", "spoken"))
         beats = scene.get("beats")
-        if beats and (scene.get("actions") or narration_text(scene)):
+        if beats and (scene.get("actions") or narration_text(scene) or scene.get("spoken")):
             raise ArtifactError(f"ERROR: scene {sid}: put narration and actions inside "
                                 f"`beats`, not beside them")
+        scene_said = validate(scene.get("pronunciation"), f"scene {sid} pronunciation")
         for n, part in enumerate(beats or [scene], 1):
             sdir = base.with_name(f"{base.name}--{n}") if beats else base
+            check_field_names(part, sdir.name, ("pronunciation", "spoken"))
+            for action in part.get("actions") or []:
+                check_field_names(action, f"{sdir.name} {action.get('type')} action")
+            spoken = part.get("spoken")
+            if spoken is not None and not (isinstance(spoken, str) and spoken.strip()):
+                raise ArtifactError(f"ERROR: {sdir.name}: `spoken` must be a non-empty string")
             out.append({"id": sid, "beat": n if beats else None, "dir": sdir,
                         "name": sdir.name, "text": narration_text(part),
+                        "spoken": spoken.strip() if spoken else None,
+                        "pronunciation": {**guide_said, **scene_said, **validate(
+                            part.get("pronunciation"), f"{sdir.name} pronunciation")},
                         "actions": part.get("actions") or []})
     if not out:
         raise ArtifactError("ERROR: guide-config.json has no scenes")
@@ -62,8 +77,9 @@ def planned_units(guide_dir, cfg):
 
 def incomplete_sentences(units):
     """Narration that would be spoken as a fragment, with a pause in mid-sentence."""
-    return [f"{u['name']}: narration is not a complete sentence: {u['text']!r}"
-            for u in units if u["text"] and u["text"].rstrip()[-1] not in ".!?…"]
+    return [f"{u['name']}: narration is not a complete sentence: {said!r}"
+            for u in units for said in [u.get("spoken") or u["text"]]
+            if said and said.rstrip()[-1] not in ".!?…"]
 
 
 def orphan_dirs(guide_dir, cfg):
@@ -90,19 +106,37 @@ def resolve_scenes(guide_dir, cfg):
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             raise ArtifactError(f"ERROR: {label}: scene.json is unreadable; run stage 1")
-        text = unit["text"]
-        if meta.get("text_hash") != text_hash(text, st):
+        # the shared entries the clip was made with, not whatever the dictionary says now
+        shared = meta.get("shared_pronunciation") or {}
+        speech = speech_for(unit, shared)[0]
+        if meta.get("text_hash") != text_hash(speech, st):
             raise ArtifactError(
-                f"ERROR: {label}: audio is stale (narration, voice, speed or language "
-                f"changed); run stage 1")
+                f"ERROR: {label}: audio is stale (narration, pronunciation, voice, speed or "
+                f"language changed); run stage 1")
         sha = file_sha256(wav)
         if meta.get("audio_sha256") not in (None, sha):
             raise ArtifactError(
                 f"ERROR: {label}: narration.wav differs from the generated audio; "
                 f"run stage 1")
         info = sf.info(str(wav))
-        out.append({**unit, "wav": wav, "meta": meta, "audio_sha256": sha,
+        out.append({**unit, "wav": wav, "meta": meta, "audio_sha256": sha, "speech": speech,
+                    "entries": {**shared, **unit["pronunciation"]},
                     "duration_s": round(info.frames / info.samplerate, 6)})
+    return out
+
+
+def _recorded_part(guide_dir, action):
+    """An action as far as the recording depends on it.
+
+    `focus` and `show_keys` only change how stage 3 draws, and `rehearse` only what
+    a rehearsal checks. An upload also depends on what is in its files.
+    """
+    out = {k: v for k, v in action.items() if k not in ("focus", "rehearse", "show_keys")}
+    if action.get("type") == "upload":
+        names = action.get("files") or [action.get("file")]
+        paths = [Path(guide_dir) / n for n in names if isinstance(n, str)]
+        if paths:
+            out["file_sha256"] = [file_sha256(p) if p.is_file() else None for p in paths]
     return out
 
 
@@ -116,10 +150,9 @@ def recording_inputs(guide_dir, cfg, scenes):
         page = page if page.is_absolute() else Path(guide_dir) / page
         target["page_sha256"] = file_sha256(page) if page.is_file() else None
     keys = ("id", "name", "text", "actions", "audio_sha256", "duration_s")
-    # `focus` only changes how stage 3 draws, and `rehearse` only what a rehearsal
-    # checks, so neither invalidates a recording.
-    scenes = [{**s, "actions": [{k: v for k, v in a.items() if k not in ("focus", "rehearse")}
-                                for a in s["actions"]]} for s in scenes]
+    # `text` here is what was spoken: a change to the captions alone keeps the recording.
+    scenes = [{**s, "text": s["speech"],
+               "actions": [_recorded_part(guide_dir, a) for a in s["actions"]]} for s in scenes]
     return json.loads(json.dumps({
         "recorder_version": RECORDER_VERSION,
         "browser": browser_settings(cfg),

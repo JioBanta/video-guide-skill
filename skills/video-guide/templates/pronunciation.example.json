@@ -1,0 +1,11 @@
+{
+  "_note": "Shared pronunciation dictionary. Copy to <VIDEO_GUIDE_HOME>/pronunciation.json (or point VIDEO_GUIDE_PRONUNCIATION at it). Terms are case-sensitive whole words, so list plurals and capitals separately. Only the voice sees the replacements, never the captions. Keep only what you have heard mispronounced.",
+  "SKU": "skew",
+  "SKUs": "skews",
+  "UOM": "unit of measure",
+  "Qty": "quantity",
+  "qty": "quantity",
+  "PostgreSQL": "post gress Q L",
+  "Esc": "Escape",
+  "kubectl": "kube control"
+}

@@ -3,10 +3,13 @@
 Target and actions come from guide-config.json (never hardcoded app logic):
   target: {"type": "url", "url": "http://localhost:3000/..."}  (dev/test only)
        or {"type": "local_file", "path": "demo-page.html"}    (relative to guide dir)
-  actions per scene or beat: click | hover | fill | type | select | wait | scroll |
-                             navigate | assert_visible | assert_hidden
+  actions per scene or beat: click | hover | fill | type | select | press | upload |
+                             drag | check | wait | scroll | navigate |
+                             assert_visible | assert_hidden
 Each action is {type, selector?, text?, value?, label?, url?, timeout_ms?,
-mutates?, expect_url?}.
+mutates?, expect_url?}; press takes `key`, upload `file` or `files`, drag `to`
+and check `checked` (actions.py). A drag may add `expect`, the selector that must
+appear because of the drop.
 
 Before every action the recorder waits until the app is ready (page_ready.py).
 A beat's narration starts once its first target is ready, so speech follows the
@@ -23,10 +26,11 @@ whose steps and outcome checks all succeeded, without opening a browser.
 
 Guide-specific scripts must call record(..., exec_action=fn) instead of copying
 this loop. fn(page, action, default) handles special actions and calls
-default(page, action) for the rest.
+default(page, action) for the rest. For press, upload, drag and check, the
+readiness wait and the field checks happen inside `default`, so an action the
+script handles itself is left alone.
 """
 import argparse
-import functools
 import json
 import os
 import shutil
@@ -39,18 +43,21 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
+from actions import NEW_ACTIONS, check_action, check_show_keys, pressed_key, upload_files
 from artifacts import (diff_inputs, file_sha256, incomplete_sentences, planned_units,
                        recording_inputs, resolve_scenes)
 from guide_config import browser_settings, load_config, require_approved, slugify
 from measure import PeakSampler
 from page_ready import NotReady, Watcher
 from presentation import ease, focus_of, resolve
+from pronunciation import load_shared, speech_for
+from runtime import safe_console
 from sync import MARKER_HOLD_S, hide_marker, iter_frames, measure_timeline, show_marker
 from timing import remap, static_cuts
 
 LAG_TOLERANCE_S = 1.0   # a visible action may start this long after its sentence ends
 MAX_DRIFT_S = 0.25
-INTERACTIVE = ("click", "fill", "type", "select")
+INTERACTIVE = ("click", "fill", "type", "select", "press", "upload", "drag", "check")
 READ_ONLY = ("wait", "hover", "mouse_move", "scroll", "navigate",
              "assert_visible", "assert", "assert_hidden")
 ASSERTS = ("assert_visible", "assert", "assert_hidden")
@@ -242,22 +249,107 @@ def move_to(page, selector, pointer=None):
         pointer.move(x, y)
     else:
         page.mouse.move(x, y, steps=20)
+    return x, y
 
 
-def default_action(page, action, pointer=None):
+def pause(page, pointer, seconds):
+    if pointer:
+        pointer.dwell(seconds)
+    else:
+        page.wait_for_timeout(seconds * 1000)
+
+
+def poll(page, pointer, holds, timeout_ms):
+    """Poll, without acting, until `holds()` is true; False when the time is up."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        try:
+            if holds():
+                return True
+        except PlaywrightError:  # navigating or remounting: look again
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        pause(page, pointer, 0.1)
+
+
+_IS_RADIO = """e => {
+  const control = e.matches('input,[role]') ? e : e.closest('label')?.control ?? e;
+  return control.type === 'radio' || /radio/.test(control.getAttribute('role') || '');
+}"""
+
+
+def set_checkbox(page, selector, wanted, pointer, timeout):
+    """Click once if needed, then wait for the state; the click is never repeated."""
+    control = page.locator(selector)
+    state = "checked" if wanted else "unchecked"
+    if control.is_checked(timeout=timeout) is wanted:
+        return
+    if not wanted and control.evaluate(_IS_RADIO, timeout=timeout):
+        raise PlaywrightError(f"check: {selector} is a radio button; it cannot be unchecked")
+    control.click(timeout=timeout)
+    if not poll(page, pointer, lambda: control.is_checked(timeout=500) is wanted, timeout):
+        raise NotReady(f"check: {selector} did not become {state} within {timeout / 1000:g}s of "
+                       f"one click; it was not clicked again")
+
+
+def drag_and_drop(page, action, selector, pointer, smooth, timeout):
+    expect = action.get("expect")
+    result = page.locator(expect).filter(visible=True) if expect else None
+    if result and result.count():
+        raise NotReady(f"drag: `expect` {expect!r} is already visible before the drag, so it "
+                       f"cannot show that the drop worked")
+    x, y = move_to(page, selector, pointer)
+    page.locator(selector).hover(timeout=timeout)  # refuses a source that is covered
+    pause(page, pointer, 0.5 if smooth else 0.2)
+    page.mouse.down()
+    # The drag has to start before anything scrolls: if the source moves away from
+    # under a held button that has not moved yet, HTML drag-and-drop never begins.
+    page.mouse.move(x + 10, y + 6, steps=5)
+    x, y = move_to(page, action["to"], pointer)
+    page.mouse.move(x + 1, y)  # a second move, so the target gets its dragover
+    page.mouse.move(x, y)
+    pause(page, pointer, 0.3)
+    page.mouse.up()
+    if result and not poll(page, pointer, result.count, timeout):
+        raise NotReady(f"drag: `expect` {expect!r} did not appear within {timeout / 1000:g}s of "
+                       f"the drop; the drag was not repeated")
+
+
+def default_action(page, action, pointer=None, base="."):
+    """Perform one action; `base` is the guide folder that upload paths start from."""
     kind = action.get("type")
     sel = action.get("selector") or action.get("target")
     timeout = int(action.get("timeout_ms", 10000))
     smooth = bool(pointer and pointer.smooth)
+    if kind in NEW_ACTIONS:
+        check_action(action, "action", base)
     if smooth and kind in ("fill", "type", "select"):
         move_to(page, sel, pointer)
     if kind == "click":
         move_to(page, sel, pointer)
-        if pointer:
-            pointer.dwell(0.7 if smooth else 0.35)
-        else:
-            page.wait_for_timeout(350)
+        pause(page, pointer, 0.7 if smooth else 0.35)
         page.locator(sel).click(timeout=timeout)
+    elif kind == "press":
+        key = pressed_key(action["key"])
+        if sel:
+            page.locator(sel).press(key, timeout=timeout)
+        else:  # to whatever has the focus
+            page.keyboard.press(key)
+        pause(page, pointer, 0.6 if smooth else 0.35)  # time to read the shortcut
+    elif kind == "upload":
+        files = upload_files(action, base)
+        move_to(page, sel, pointer)
+        pause(page, pointer, 0.7 if smooth else 0.35)
+        with page.expect_file_chooser(timeout=timeout) as chooser:
+            page.locator(sel).click(timeout=timeout)
+        chooser.value.set_files(files)
+    elif kind == "drag":
+        drag_and_drop(page, action, sel, pointer, smooth, timeout)
+    elif kind == "check":
+        move_to(page, sel, pointer)
+        pause(page, pointer, 0.7 if smooth else 0.35)
+        set_checkbox(page, sel, action.get("checked", True), pointer, timeout)
     elif kind in ("hover", "mouse_move"):
         move_to(page, sel, pointer)
         page.locator(sel).hover(timeout=timeout)
@@ -374,15 +466,52 @@ class Run:
                     else action.get("selector") or action.get("target")
         return None
 
-    def step(self, i, action):
+    def note_unchanged(self, selector, wanted):
+        """A control already in the wanted state is left alone, so nothing is shown."""
+        try:
+            same = self.page.locator(selector).is_checked(timeout=1000) is wanted
+        except PlaywrightError:  # not a checkable control: the action itself will say so
+            return
+        note = f"{selector} is already {'checked' if wanted else 'unchecked'}; check changes nothing"
+        if same and note not in self.warnings:
+            self.warnings.append(note)
+
+    def await_target(self, action):
+        """The readiness wait that comes before an action."""
         kind = action.get("type")
         sel = action.get("selector") or action.get("target")
-        self.where = (self.units[i], action)
         timeout_s = action.get("timeout_ms", 0) / 1000 or None
         if kind in ASSERTS:
             self.ready(sel, hidden=kind == "assert_hidden", timeout_s=timeout_s)
         elif kind in INTERACTIVE or kind in ("hover", "mouse_move", "scroll"):
             self.ready(sel, enabled=kind in INTERACTIVE, timeout_s=timeout_s)
+        if kind == "drag" and action.get("to"):
+            self.ready(action["to"], timeout_s=timeout_s)
+        if kind == "check":
+            self.note_unchanged(sel, action.get("checked", True))
+
+    def delegated(self, page, action, **options):
+        """`default` as a guide-specific script gets it.
+
+        Until the script hands an action over, its type name says nothing about what
+        it does, so what the built-in one needs is checked only here.
+        """
+        if action.get("type") in NEW_ACTIONS:
+            try:
+                check_action(action, self.where[0]["name"], options.get("base", self.guide_dir))
+            except SystemExit as e:  # fail this step, with its scene, like any other
+                raise NotReady(str(e))
+            self.await_target(action)
+            self.began = self.began or self.rel()  # the wait is not part of the action
+        default_action(page, action, **{"pointer": self.tracker, "base": self.guide_dir,
+                                        **options})
+
+    def step(self, i, action):
+        kind = action.get("type")
+        sel = action.get("selector") or action.get("target")
+        self.where = (self.units[i], action)
+        if not (self.exec_action and kind in NEW_ACTIONS):
+            self.await_target(action)
         writes = may_write(self.cfg, action)
         if writes and not self.rehearse:
             self.wrote = True  # recorded before acting, in case the process dies
@@ -395,12 +524,12 @@ class Run:
             (sel if kind not in ("wait", "navigate", "assert_hidden") else None)
         if probe:
             self.tracker.watch(record, probe)
-        default = functools.partial(default_action, pointer=self.tracker)
-        start = self.rel()
+        start, self.began = self.rel(), None
         if self.exec_action:
-            self.exec_action(self.page, action, default)
+            self.exec_action(self.page, action, self.delegated)
         else:
-            default(self.page, action)
+            default_action(self.page, action, pointer=self.tracker, base=self.guide_dir)
+        start = self.began or start
         end = self.rel()
         self.tracker.sample(force=True)
         if kind == "navigate":  # the page load is waiting time, not the action
@@ -408,6 +537,9 @@ class Run:
             self.ready(None, since=start)
         if action.get("expect_url"):
             self.ready(None)
+            if kind == "drag":  # a drop may move the page on some time later
+                poll(self.page, self.tracker, lambda: action["expect_url"] in self.page.url,
+                     int(action.get("timeout_ms", 10000)))
             if action["expect_url"] not in self.page.url:
                 raise NotReady(f"unexpected navigation: URL is {self.page.url}, expected it to "
                                f"contain {action['expect_url']!r}")
@@ -575,13 +707,32 @@ def print_failure(failure):
               "--confirm-data-reset. Nothing is retried automatically.")
 
 
-def check_config(cfg, units):
-    """Settings mistakes are refused before a browser can change anything."""
+def check_config(cfg, units, guide_dir, custom=False):
+    """Settings mistakes are refused before a browser can change anything.
+
+    With a guide-specific record script (`custom`) a press, upload, drag or check
+    may mean something else, so a mistake in its fields is returned as a warning
+    here and refused if the script hands that action to the built-in one.
+    """
     resolve(cfg)
     browser_settings(cfg)
+    notes = []
     for u in units:
         for a in u["actions"]:
+            where = u.get("name", "setup")
             focus_of(a)
+            if a.get("type") == "press":
+                check_show_keys(a, where)  # stage 3 reads it, whoever pressed the key
+            try:
+                check_action(a, where, guide_dir)
+            except SystemExit as e:
+                if not custom:
+                    raise
+                note = f"{str(e).removeprefix('ERROR: ')} (matters only if your record script " \
+                       f"hands this action to the built-in one)"
+                if note not in notes:
+                    notes.append(note)
+    return notes
 
 
 def launch_browser(p, cfg):
@@ -703,6 +854,7 @@ def rehearsal_pass(browser, guide_dir, cfg, units, url, session, exec_action,
 
 
 def rehearse(guide_dir, cfg, exec_action=None):
+    safe_console()
     guide_dir = Path(guide_dir)
     artifacts = guide_dir / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -713,11 +865,16 @@ def rehearse(guide_dir, cfg, exec_action=None):
         units = resolve_scenes(guide_dir, cfg)
         estimated = False
     except SystemExit:  # no narration yet: assume 2.5 words per second
-        units = [{**u, "duration_s": round(len(u["text"].split()) / 2.5, 2)} for u in units]
+        shared = load_shared()
+        units = [{**u, "duration_s": round(len(speech_for(u, shared)[0].split()) / 2.5, 2)}
+                 for u in units]
         estimated = True
     url, session = target_url(cfg, guide_dir), session_file(cfg, guide_dir)
-    check_config(cfg, units)
+    notes = check_config(cfg, units, guide_dir, custom=bool(exec_action))
     scenarios = plan_scenarios(guide_dir, cfg, units, url)
+    for sc in scenarios:  # `replace` may have changed their fields
+        check_config(cfg, [*sc["units"], {"name": sc["name"], "actions": sc["setup"]}],
+                     guide_dir, custom=bool(exec_action))
     with sync_playwright() as p:
         browser = launch_browser(p, cfg)
         try:
@@ -746,7 +903,7 @@ def rehearse(guide_dir, cfg, exec_action=None):
                                         for r in extra for p in r["problems"]]
     report = {**main_pass, "status": "problems" if problems else "ok",
               "narration_estimated": estimated, "problems": problems,
-              "warnings": incomplete_sentences(units) + warnings,
+              "warnings": incomplete_sentences(units) + notes + warnings,
               "actions_total": sum(len(u["actions"]) for u in units),
               "stopped_before_possible_write": run.stopped_before,
               "scenarios": extra, "not_rehearsed": missing}
@@ -850,7 +1007,7 @@ def recover(guide_dir, cfg, force=False):
 
     units = resolve_scenes(guide_dir, cfg)  # the current narration and its audio
     check_workflow(cfg, units)
-    check_config(cfg, units)
+    check_config(cfg, units, guide_dir, custom=True)  # nothing is performed here
     inputs = recording_inputs(guide_dir, cfg, units)
     old = {s["name"]: s for s in meas["inputs"]["scenes"]}
     same_narration = {**inputs, "scenes": [
@@ -904,6 +1061,7 @@ def recover(guide_dir, cfg, force=False):
 
 
 def record(guide_dir, cfg, force=False, exec_action=None, data_reset=False):
+    safe_console()
     guide_dir = Path(guide_dir)
     artifacts = guide_dir / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -922,7 +1080,8 @@ def record(guide_dir, cfg, force=False, exec_action=None, data_reset=False):
     # Exact current scene folders; durations measured from their audio.
     units = resolve_scenes(guide_dir, cfg)
     check_workflow(cfg, units)
-    check_config(cfg, units)  # nothing below may fail on a setting after a write
+    # nothing below may fail on a setting after a write
+    notes = check_config(cfg, units, guide_dir, custom=bool(exec_action))
     url, session = target_url(cfg, guide_dir), session_file(cfg, guide_dir)
     inputs = recording_inputs(guide_dir, cfg, units)
     pending.unlink(missing_ok=True)
@@ -946,6 +1105,7 @@ def record(guide_dir, cfg, force=False, exec_action=None, data_reset=False):
             try:
                 run = Run(guide_dir, cfg, units, page, exec_action, False)
                 run.blocked_writes = blocked
+                run.warnings += notes
                 gate = load_first_page(run, url)
                 if run.tracker.smooth:
                     page.mouse.move(*run.tracker.rest)
@@ -1036,6 +1196,7 @@ def record(guide_dir, cfg, force=False, exec_action=None, data_reset=False):
 
 
 def main():
+    safe_console()
     args = parse_args()
     cfg = load_config(args.guide_dir, args.config)
     if args.recover:

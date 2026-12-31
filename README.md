@@ -144,6 +144,19 @@ By hand, with `$PY` the runtime's Python and `$SKILL` the skill folder:
 The full reference, including the guide file format, is in
 [`skills/video-guide/SKILL.md`](skills/video-guide/SKILL.md).
 
+### Pronunciation
+
+Captions show the narration as written; only the voice gets substitutions. Put
+terms in the guide (`"pronunciation": {"SKU": "skew"}`), or in
+`~/.video-guide/pronunciation.json` to use them in every guide
+([example](skills/video-guide/templates/pronunciation.example.json)).
+
+### Keys, uploads, dragging and checkboxes
+
+Storyboards can `press` shortcuts, `upload` test files, `drag` and `check`.
+Presentation videos show each shortcut as on-screen key caps. See
+[the actions demonstration](skills/video-guide/templates/actions-demo.config.json).
+
 ### Browser
 
 Add to `guide-config.json` if the default headless Chromium is not enough:

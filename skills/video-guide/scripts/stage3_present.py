@@ -34,6 +34,8 @@ def qa_points(composer, cues, intro_s, demo_s, total_s):
         points.append((f"qa_{kind}_{i}", intro_s + (w["arrive"] + w["end"]) / 2))
     if composer.clicks:
         points.append(("qa_click", intro_s + composer.clicks[0]["t"] + 0.15))
+    for i, k in enumerate(composer.shortcuts, 1):
+        points.append((f"qa_keys_{i}", intro_s + (k["start"] + min(k["end"], demo_s)) / 2))
     for i, t in enumerate(composer.transitions, 1):
         points.append((f"qa_transition_{i}", intro_s + t + 0.07))
     if cues:
@@ -174,6 +176,7 @@ def present(guide_dir, cfg, pres, scenes, s2, mp4, sampler, began):
         "subtitles": cues, "fastest_subtitle_chars_per_s": round(fastest, 1),
         "focus": composer.windows, "focus_notes": composer.notes,
         "camera_keys": composer.keys, "transitions_s": composer.transitions,
+        "shortcuts": composer.shortcuts,
         "sync": sync, "qa_frames": qa,
         "manual_review_required": [
             "Listen to narration for pronunciation and natural pacing",

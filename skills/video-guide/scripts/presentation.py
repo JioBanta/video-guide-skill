@@ -8,10 +8,13 @@ import re
 
 import numpy as np
 
+from actions import check_show_keys, split_keys
+
 DEFAULTS = {
     "cursor": {"enabled": True, "click_ripple": True, "size": 1.0},
     "zoom": {"enabled": True, "max_scale": 1.5, "ease_s": 0.5},
     "highlight": {"enabled": True},
+    "keys": {"enabled": True, "seconds": 1.6},
     "subtitles": {"enabled": True, "placement": "band", "srt": True, "max_chars": 42,
                   "font_size": 38},
     "intro": {"enabled": True, "seconds": 2.5, "company": None},
@@ -46,6 +49,10 @@ def resolve(cfg):
             out[key] = value
     if out["subtitles"]["placement"] not in ("band", "overlay"):
         raise SystemExit("ERROR: presentation.subtitles.placement must be band or overlay")
+    seconds = out["keys"]["seconds"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not seconds > 0:
+        raise SystemExit(f"ERROR: presentation.keys.seconds must be a number above 0, without "
+                         f"quotes; not {seconds!r}")
     return out
 
 
@@ -66,6 +73,48 @@ def focus_of(action):
 def ease(k):
     k = min(max(k, 0.0), 1.0)
     return k * k * (3 - 2 * k)
+
+
+# ---------------------------------------------------------------- keyboard shortcuts
+
+_KEY_NAMES = {"Control": "Ctrl", "ControlOrMeta": "Ctrl", "Escape": "Esc", "Delete": "Del",
+              "ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→",
+              "PageUp": "Page Up", "PageDown": "Page Down", "CapsLock": "Caps Lock",
+              "ContextMenu": "Menu", " ": "Space"}
+
+
+def key_caps(combination):
+    """The labels on the keys of a `press` combination."""
+    caps = []
+    for key in split_keys(combination):
+        if key.startswith(("Key", "Digit")) and len(key) > 3:
+            key = key[-1]
+        caps.append(_KEY_NAMES.get(key, key.upper() if len(key) == 1 else key))
+    return caps
+
+
+def key_windows(plan, scenes, pres):
+    """When to show which shortcut, on the demo timeline, from the `press` actions."""
+    if not pres["keys"]["enabled"]:
+        return []
+    units = {s["name"]: s for s in scenes}
+    seen, windows = {}, []
+    for a in plan["actions"]:
+        n = seen[a["unit"]] = seen.get(a["unit"], -1) + 1
+        action = units[a["unit"]]["actions"][n]
+        if action.get("type") != "press":
+            continue
+        check_show_keys(action, a["unit"])
+        shown = action.get("show_keys", True)
+        if shown is False or not isinstance(action.get("key"), str):
+            continue
+        start = a["final_start_s"]
+        windows.append({"start": start, "end": round(start + float(pres["keys"]["seconds"]), 3),
+                        "caps": split_keys(shown) if isinstance(shown, str)
+                        else key_caps(action["key"])})
+    for one, two in zip(windows, windows[1:]):
+        one["end"] = min(one["end"], two["start"])
+    return windows
 
 
 # ---------------------------------------------------------------- subtitles
@@ -103,8 +152,13 @@ def wrap_cues(text, max_chars):
     return cues
 
 
-def cue_times(samples, rate, cues):
-    """(start, end) of each cue within a narration clip, snapped to its pauses."""
+def cue_times(samples, rate, cues, weights=None):
+    """(start, end) of each cue within a narration clip, snapped to its pauses.
+
+    `weights` is how long each cue takes to say, when that differs from how long it
+    is to read.
+    """
+    weights = weights or [len(c) for c in cues]
     loud = np.flatnonzero(np.abs(samples) > 0.02)
     if not len(loud):
         first, last, pauses = 0.0, len(samples) / rate, []
@@ -112,10 +166,10 @@ def cue_times(samples, rate, cues):
         first, last = loud[0] / rate, loud[-1] / rate
         pauses = [(loud[i] + loud[i + 1]) / 2 / rate
                   for i in np.flatnonzero(np.diff(loud) > 0.12 * rate)]
-    total = sum(len(c) for c in cues) or 1
+    total = sum(weights) or 1
     bounds, done = [first], 0
-    for cue in cues[:-1]:
-        done += len(cue)
+    for weight in weights[:-1]:
+        done += weight
         guess = first + (last - first) * done / total
         near = [p for p in pauses if abs(p - guess) <= 0.7 and p > bounds[-1] + 0.5]
         bounds.append(min(near, key=lambda p: abs(p - guess)) if near else guess)

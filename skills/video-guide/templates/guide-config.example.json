@@ -3,6 +3,7 @@
   "title": "Example Feature Walkthrough",
   "read_only": false,
   "presentation": {},
+  "pronunciation": {},
   "target": {
     "type": "url",
     "url": "http://localhost:3000/example",

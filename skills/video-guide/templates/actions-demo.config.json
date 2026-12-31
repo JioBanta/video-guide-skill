@@ -1,0 +1,67 @@
+{
+  "_note": "Demo of press, upload, drag, check and the shortcut indicator. Copy with actions-demo.html and actions-demo-items.csv into guides/actions-demo/. Local fictional page only.",
+  "title": "Packing an order",
+  "read_only": true,
+  "target": { "type": "local_file", "path": "actions-demo.html" },
+  "presentation": { "intro": { "company": "Contoso Stock" }, "keys": { "seconds": 1.6 } },
+  "pronunciation": { "Ctrl+K": "Control K" },
+  "approval": { "storyboard_approved": true, "approved_at": "fixture", "approved_by": "actions-demo template" },
+  "scenes": [
+    {
+      "id": 1,
+      "slug": "find-an-item",
+      "beats": [
+        { "narration": "Press Ctrl+K to search your stock from anywhere.", "actions": [
+          { "type": "press", "key": "Control+K" },
+          { "type": "assert_visible", "selector": "#query" }
+        ] },
+        { "narration": "Type part of the name to narrow the list.", "actions": [
+          { "type": "type", "selector": "#query", "text": "mailer" }
+        ] },
+        { "narration": "Use the down arrow to move to the next match.", "actions": [
+          { "type": "press", "key": "ArrowDown" }
+        ] },
+        { "narration": "Press Enter to select it.", "actions": [
+          { "type": "press", "key": "Enter", "selector": "#query" },
+          { "type": "assert_visible", "selector": "#opened" }
+        ] }
+      ]
+    },
+    {
+      "id": 2,
+      "slug": "import-the-list",
+      "beats": [
+        { "narration": "Select Import file, and choose your stock list.", "actions": [
+          { "type": "upload", "selector": "#import", "file": "actions-demo-items.csv", "focus": "zoom+highlight" }
+        ] },
+        { "narration": "The imported items are added to the list.", "actions": [
+          { "type": "assert_visible", "selector": "#stock[data-imported]" }
+        ] }
+      ]
+    },
+    {
+      "id": 3,
+      "slug": "pack-the-order",
+      "beats": [
+        { "narration": "When the order is ready, drag it from To pack to Packed.", "actions": [
+          { "type": "drag", "selector": "#order", "to": "#packed", "expect": "#packed #order", "focus": { "highlight": true, "selector": "#packed" } },
+          { "type": "assert_visible", "selector": "#packed #order" }
+        ] }
+      ]
+    },
+    {
+      "id": 4,
+      "slug": "set-the-options",
+      "beats": [
+        { "narration": "Tick Fragile, so the packer adds extra wrap.", "actions": [
+          { "type": "check", "selector": "#fragile", "focus": "zoom+highlight" }
+        ] },
+        { "narration": "Untick the email option if you don't need a message.", "actions": [
+          { "type": "check", "selector": "#notify", "checked": false, "focus": "highlight" },
+          { "type": "assert_visible", "selector": "#fragile:checked" },
+          { "type": "assert_visible", "selector": "#notify:not(:checked)" }
+        ] }
+      ]
+    }
+  ]
+}

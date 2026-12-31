@@ -53,6 +53,15 @@ print(json.dumps(out))
 """
 
 
+def safe_console():
+    """Printing narration or a selector must not end a run.
+
+    A piped Windows console is cp1252; what it cannot encode is shown escaped.
+    """
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
+
 def runtime_home() -> Path:
     env = os.environ.get("VIDEO_GUIDE_HOME")
     if env:

@@ -20,7 +20,8 @@ import psutil
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artifacts import check_recording  # noqa: E402
 from guide_config import load_config  # noqa: E402
-from runtime import check_runtime, venv_python  # noqa: E402
+from pronunciation import ENV_VAR  # noqa: E402
+from runtime import check_runtime, safe_console, venv_python  # noqa: E402
 
 STAGES = {1: "stage1_tts.py", 2: "stage2_record.py", 3: "stage3_assemble.py"}
 
@@ -66,6 +67,10 @@ def parse_args():
 
 
 def main():
+    safe_console()
+    # stages run from the scripts folder, so a relative path has to be resolved here
+    if os.environ.get(ENV_VAR):
+        os.environ[ENV_VAR] = str(Path(os.environ[ENV_VAR]).expanduser().resolve())
     args = parse_args()
     scripts_dir = Path(__file__).resolve().parent
     py = str(venv_python())

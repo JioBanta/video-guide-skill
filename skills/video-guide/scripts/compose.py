@@ -11,7 +11,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from presentation import (camera_at, camera_keys, cue_times, ease, focus_windows,
-                          pointer_at, pointer_path, wrap_cues)
+                          key_windows, pointer_at, pointer_path, wrap_cues)
+from pronunciation import substitute
 from sync import iter_frames
 
 ACCENT = (47, 128, 237)
@@ -38,6 +39,38 @@ def load_font(size, bold=False, path=None):
             except OSError:
                 continue
     return ImageFont.load_default(size)
+
+
+# For key labels: text fonts often lack the symbols a Mac keyboard shows.
+_SYMBOL_FONTS = ("seguisym.ttf", "Apple Symbols.ttf", "DejaVuSans.ttf")
+_SYMBOL_NAMES = {"\u2318": "Cmd", "\u21e7": "Shift", "\u2325": "Option", "\u2303": "Ctrl",
+                 "\u23ce": "Enter", "\u21b5": "Enter", "\u232b": "Backspace", "\u21e5": "Tab",
+                 "\u238b": "Esc"}
+
+
+def draws(font, text):
+    """Whether the font has every character, not just a box for the missing ones."""
+    try:
+        box = bytes(font.getmask("\U000f0000"))  # no font has this one
+        return all(c.isspace() or bytes(font.getmask(c)) != box for c in text)
+    except (AttributeError, TypeError):  # Pillow's built-in bitmap font
+        return True
+
+
+def key_cap(label, font):
+    """(text, font) that a key label can be drawn with."""
+    if draws(font, label):
+        return label, font
+    for name in _SYMBOL_FONTS:
+        try:
+            other = ImageFont.truetype(name, font.size)
+        except OSError:
+            continue
+        if draws(other, label):
+            return label, other
+    for symbol, name in _SYMBOL_NAMES.items():
+        label = label.replace(symbol, name)
+    return label, font
 
 
 def arrow_sprite(scale):
@@ -116,7 +149,10 @@ def build_cues(scenes, clips, plan, rate, offset_s, max_chars):
     cues = []
     for scene, samples, beat in zip(scenes, clips, plan["beats"]):
         texts = wrap_cues(scene["text"], max_chars)
-        for text, (a, b) in zip(texts, cue_times(samples, rate, texts)):
+        said = None  # a `spoken` override has no word-for-word match with the captions
+        if not scene.get("spoken"):
+            said = [len(substitute(t, scene.get("entries"))[0]) for t in texts]
+        for text, (a, b) in zip(texts, cue_times(samples, rate, texts, said)):
             start = offset_s + beat["start_s"] + a
             cues.append({"unit": scene["name"], "text": text, "start_s": round(start, 3),
                          "end_s": round(offset_s + beat["start_s"] + b, 3)})
@@ -136,6 +172,13 @@ class Composer:
         self.rest = tuple(track["rest"])
         self.path = pointer_path(track["moves"], track["clicks"], self.rest)
         self.clicks = track["clicks"]
+        self.shortcuts = key_windows(plan, scenes, pres)
+        self.key_font = load_font(max(int(height * 0.031), 10), True,
+                                  pres["subtitles"].get("font"))
+        self.caps = {label: key_cap(label, self.key_font)
+                     for window in self.shortcuts for label in window["caps"]}
+        self.notes += [f"key label {label!r} has a character no font here can draw"
+                       for label, (text, font) in self.caps.items() if not draws(font, text)]
         self.arrow = arrow_sprite(float(pres["cursor"]["size"]))
         sub = pres["subtitles"]
         self.font = load_font(int(sub["font_size"]), True, sub.get("font"))
@@ -218,7 +261,41 @@ class Composer:
         cue = next((c for c in captions if c[0] <= t < c[1]), None)
         if cue and self.pres["subtitles"]["enabled"]:
             drawn += self._caption(d, cue[2], drawn)
+        drawn += self._shortcut(d, t, drawn)
         return canvas, drawn, camera[2] <= 1.001 and not blended
+
+    def _shortcut(self, d, t, busy):
+        """Key caps for the latest `press`, where they hide nothing else drawn."""
+        keys = next((k for k in self.shortcuts if k["start"] <= t < k["end"]), None)
+        if not keys:
+            return []
+        alpha = ease(min(t - keys["start"] + 1 / self.fps, keys["end"] - t) / 0.15)
+        shade = lambda colour, full=255: colour + (int(full * alpha),)
+        lay = self.layout
+        unit = lay.height / 1080
+        cap_h, pad, gap = 64 * unit, 16 * unit, 40 * unit
+        caps = [self.caps[label] for label in keys["caps"]]
+        widths = [max(d.textlength(c, font=f) + 36 * unit, cap_h) for c, f in caps]
+        width = sum(widths) + gap * (len(widths) - 1) + 2 * pad
+        height = cap_h + 2 * pad
+        x0 = lay.width / 2 - width / 2
+        low, high = lay.pic_h - 32 * unit - height, 32 * unit
+        places = [(x0, y, x0 + width, y + height)
+                  for y in (low, low - height - pad, high, high + height + pad)]
+        clear = lambda r: all(r[2] <= b[0] or r[0] >= b[2] or r[3] <= b[1] or r[1] >= b[3]
+                              for b in busy)
+        rect = next((r for r in places if clear(r)), places[0])
+        d.rounded_rectangle(rect, 18 * unit, fill=shade(DARK, 230))
+        x, middle = x0 + pad, rect[1] + height / 2
+        for i, ((label, font), w) in enumerate(zip(caps, widths)):
+            if i:
+                d.text((x - gap / 2, middle), "+", font=self.key_font, fill=shade(MUTED),
+                       anchor="mm")
+            d.rounded_rectangle((x, middle - cap_h / 2, x + w, middle + cap_h / 2), 10 * unit,
+                                fill=shade((245, 247, 250)))
+            d.text((x + w / 2, middle), label, font=font, fill=shade(DARK), anchor="mm")
+            x += w + gap
+        return [rect]
 
     def _caption(self, d, text, busy):
         lay = self.layout
